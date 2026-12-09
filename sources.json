@@ -1,21 +1,21 @@
 {
-  "version": "12.21.4",
+  "version": "12.21.5",
   "sources": {
     "x86_64-linux": {
-      "url": "https://github.com/Floorp-Projects/Floorp/releases/download/v12.21.4/floorp-linux-x86_64.tar.xz",
-      "sha256": "1yvlvpz94jnkdwlflb70jkd8hch4ijbv2brhnr4bhhybsl4v2pg2"
+      "url": "https://github.com/Floorp-Projects/Floorp/releases/download/v12.21.5/floorp-linux-x86_64.tar.xz",
+      "sha256": "1n4mnm8nn2dxah7g1m98fmk8nvmcwkj4mw0qawp40wp429v0shdi"
     },
     "aarch64-linux": {
-      "url": "https://github.com/Floorp-Projects/Floorp/releases/download/v12.21.4/floorp-linux-aarch64.tar.xz",
-      "sha256": "0c1xl7mc7jn1cjg3b5a8r0w0w0bflg0ycim2apc6hpcwxvkmdhs3"
+      "url": "https://github.com/Floorp-Projects/Floorp/releases/download/v12.21.5/floorp-linux-aarch64.tar.xz",
+      "sha256": "1rkg3x96ydsm1b178jcym0332j8pq3mha00ylakr95k68gkci2xa"
     },
     "x86_64-darwin": {
-      "url": "https://github.com/Floorp-Projects/Floorp/releases/download/v12.21.4/floorp-macOS-universal.dmg",
-      "sha256": "1750sf019mp3ghzssqfa7lyfh2ha2p3yx90lkm47w4qds3bbg1wy"
+      "url": "https://github.com/Floorp-Projects/Floorp/releases/download/v12.21.5/floorp-macOS-universal.dmg",
+      "sha256": "0gy0cql3x9xgjsfyw9p96pv9vizy8mx32dmma9axnsld85wxhjl5"
     },
     "aarch64-darwin": {
-      "url": "https://github.com/Floorp-Projects/Floorp/releases/download/v12.21.4/floorp-macOS-universal.dmg",
-      "sha256": "1750sf019mp3ghzssqfa7lyfh2ha2p3yx90lkm47w4qds3bbg1wy"
+      "url": "https://github.com/Floorp-Projects/Floorp/releases/download/v12.21.5/floorp-macOS-universal.dmg",
+      "sha256": "0gy0cql3x9xgjsfyw9p96pv9vizy8mx32dmma9axnsld85wxhjl5"
     }
   }
 }
