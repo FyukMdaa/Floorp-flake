@@ -3,7 +3,10 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };
 
-  outputs = { self, nixpkgs }: let
+  outputs = {
+    self,
+    nixpkgs,
+  }: let
     systems = [
       "x86_64-linux"
       "aarch64-linux"
@@ -13,29 +16,30 @@
 
     forAllSystems = nixpkgs.lib.genAttrs systems;
     pkgsFor = forAllSystems (system: nixpkgs.legacyPackages.${system});
-
   in {
-    overlays.default = final: prev: {
-      sources = builtins.fromJSON (builtins.readFile "${self}/sources.json");
-      natsumiSources = builtins.fromJSON (builtins.readFile "${self}/natsumi-sources.json");
+    overlays.default = final: prev: let
+      sourceInfo =
+        builtins.fromJSON (builtins.readFile ./sources.json);
 
-      floorp-bin-unwrapped = prev.floorp-bin-unwrapped.overrideAttrs (oldAttrs: {
-        version = final.sources.version;
-        src = final.fetchurl (
-          final.sources.sources.${final.stdenv.hostPlatform.system} or (throw "Unsupported system: ${final.stdenv.hostPlatform.system}")
-        );
-      });
+      natsumiSources =
+        builtins.fromJSON (builtins.readFile ./natsumi-sources.json);
+    in {
+      floorp-bin-unwrapped = final.callPackage ./packages/floorp-bin-unwrapped.nix {
+        inherit sourceInfo;
+      };
 
-      floorp-bin = final.wrapFirefox final.floorp-bin-unwrapped {};
+      floorp-bin = final.wrapFirefox final.floorp-bin-unwrapped {
+        pname = "floorp-bin";
+      };
 
       # fx-autoconfig source, used to load Natsumi Append's JS features into
       # Floorp itself (see modules/floorp.nix for the profile side).
       fx-autoconfig-source = final.stdenvNoCC.mkDerivation {
         pname = "fx-autoconfig-source";
-        version = final.natsumiSources.fx-autoconfig.rev;
+        version = natsumiSources.fx-autoconfig.rev;
         src = final.fetchurl {
-          url = final.natsumiSources.fx-autoconfig.url;
-          sha256 = final.natsumiSources.fx-autoconfig.sha256;
+          url = natsumiSources.fx-autoconfig.url;
+          sha256 = natsumiSources.fx-autoconfig.sha256;
         };
         dontBuild = true;
         installPhase = ''
@@ -51,7 +55,7 @@
       # don't need to reference this directly when using
       # `programs.floorp.natsumi.append.enable = true`.
       floorp-bin-natsumi = final.floorp-bin.override (old: {
-        extraPrefsFiles = (old.extraPrefsFiles or [ ]) ++ [ "${final.fx-autoconfig-source}/program/config.js" ];
+        extraPrefsFiles = (old.extraPrefsFiles or []) ++ ["${final.fx-autoconfig-source}/program/config.js"];
       });
     };
 
@@ -64,12 +68,12 @@
 
     devShells = forAllSystems (system: {
       default = pkgsFor.${system}.mkShell {
-        buildInputs = [ (pkgsFor.${system}.extend self.overlays.default).floorp-bin ];
+        buildInputs = [(pkgsFor.${system}.extend self.overlays.default).floorp-bin];
       };
     });
 
     homeModules = {
-      floorp = import ./modules/floorp.nix { inherit self; };
+      floorp = import ./modules/floorp.nix {inherit self;};
       default = self.homeModules.floorp;
     };
   };
