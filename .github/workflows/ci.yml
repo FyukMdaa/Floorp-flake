@@ -1,0 +1,46 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 0 * * *"
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Test (${{ matrix.nixpkgs }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        nixpkgs:
+          - locked
+          - unstable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+      - name: Update Nixpkgs
+        if: matrix.nixpkgs == 'unstable'
+        run: nix flake update nixpkgs
+      - name: Check flake
+        run: nix flake check --no-build --show-trace
+      - name: Build Floorp
+        run: |
+          nix build .#default \
+            --print-build-logs \
+            --show-trace \
+            --out-link result-floorp
+      - name: Smoke test
+        run: ./result-floorp/bin/floorp --version
+      - name: Build Floorp with Natsumi
+        run: |
+          nix build .#floorp-bin-natsumi \
+            --print-build-logs \
+            --show-trace \
+            --out-link result-natsumi
+      - name: Smoke test Natsumi package
+        run: ./result-natsumi/bin/floorp --version
