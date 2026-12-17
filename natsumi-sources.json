@@ -5,8 +5,8 @@
     "sha256": "1g63pbcvnc3905han0i5axl7ffhvv9541arvkvc9qszl6jb3sazz"
   },
   "fx-autoconfig": {
-    "rev": "master",
-    "url": "https://github.com/MrOtherGuy/fx-autoconfig/archive/refs/heads/master.tar.gz",
-    "sha256": "0bpf04q57qnflq2w4a8d8dxzlm5w7g0ymlzm89zdjf70mq9mhpzc"
+    "rev": "dfdab5684faffc112b76ccb1d8cab7f75da0102c",
+    "url": "https://github.com/MrOtherGuy/fx-autoconfig/archive/dfdab5684faffc112b76ccb1d8cab7f75da0102c.tar.gz",
+    "sha256": "1ipvr42rnxhy55hnx30d9jb2wmwyf2g1b1g980ycmjalll2by683"
   }
 }
