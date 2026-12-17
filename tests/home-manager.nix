@@ -118,4 +118,4 @@ pkgs.runCommand "floorp-home-manager-tests" { } ''
     exit 1
   fi
   mkdir -p "$out"
-'';
+''
