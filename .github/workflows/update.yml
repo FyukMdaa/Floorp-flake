@@ -3,58 +3,67 @@ name: Update Sources
 on:
   workflow_dispatch:
   schedule:
-    # Daily at 03:00 UTC
-    - cron: "0 3 * * *"
+    - cron: "17 * * * *"
+
+permissions:
+  contents: read
 
 concurrency:
   group: update-sources
   cancel-in-progress: false
 
 jobs:
-  update:
+  prepare:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
+    outputs:
+      changed: ${{ steps.changes.outputs.changed }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@v22
-        with:
-          nix_path: nixpkgs=channel:nixos-unstable
-
-      # ---------------------------------------------------------------
-      # Floorp
-      # ---------------------------------------------------------------
-      - name: Fetch latest Floorp release info
-        id: fetch_floorp
+      - uses: actions/checkout@v6
+      - name: Detect updates
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          RELEASE_INFO=$(curl -s https://api.github.com/repos/Floorp-Projects/Floorp/releases/latest)
-          LATEST_VERSION=$(echo "$RELEASE_INFO" | jq -r .tag_name | sed 's/v//')
-          ASSETS_JSON=$(echo "$RELEASE_INFO" | jq '.assets')
-
-          echo "Latest Floorp version: $LATEST_VERSION"
-          echo "version=$LATEST_VERSION" >> $GITHUB_OUTPUT
-          echo "assets_json<<EOF" >> $GITHUB_OUTPUT
-          echo "$ASSETS_JSON" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-
+          floorp=$(gh api repos/Floorp-Projects/Floorp/releases/latest)
+          natsumi=$(gh api repos/greeeen-dev/natsumi-browser/releases/latest)
+          fx=$(gh api repos/MrOtherGuy/fx-autoconfig/commits/master --jq .sha)
+          version=$(jq -er '.tag_name | ltrimstr("v")' <<< "$floorp")
+          nv=$(jq -er '.tag_name | ltrimstr("v")' <<< "$natsumi")
+          nu=$(jq -er '.tarball_url' <<< "$natsumi")
+          f=false
+          n=false
+          x=false
+          [[ "$version" == "$(jq -r .version sources.json)" ]] || f=true
+          [[ "$nv" == "$(jq -r .natsumi.version natsumi-sources.json)" ]] || n=true
+          [[ "$fx" == "$(jq -r '."fx-autoconfig".rev' natsumi-sources.json)" ]] || x=true
+          {
+            echo "floorp=$f"
+            echo "natsumi=$n"
+            echo "fx=$x"
+            echo "version=$version"
+            echo "nv=$nv"
+            echo "nu=$nu"
+            echo "rev=$fx"
+            echo "assets=$(jq -c .assets <<< "$floorp")"
+          } >> "$GITHUB_OUTPUT"
+      - uses: cachix/install-nix-action@v31
+        if: steps.detect.outputs.floorp == 'true' || steps.detect.outputs.natsumi == 'true' || steps.detect.outputs.fx == 'true'
       - name: Generate new sources.json (Floorp)
+        if: steps.detect.outputs.floorp == 'true'
+        env:
+          ASSETS_JSON: ${{ steps.detect.outputs.assets }}
+          VERSION: ${{ steps.detect.outputs.version }}
         run: |
-          LINUX_X64_URL=$(echo '${{ steps.fetch_floorp.outputs.assets_json }}' | jq -r '.[] | select(.name == "floorp-linux-x86_64.tar.xz") | .browser_download_url')
-          LINUX_ARM_URL=$(echo '${{ steps.fetch_floorp.outputs.assets_json }}' | jq -r '.[] | select(.name == "floorp-linux-aarch64.tar.xz") | .browser_download_url')
-          DARWIN_UNIVERSAL_URL=$(echo '${{ steps.fetch_floorp.outputs.assets_json }}' | jq -r '.[] | select(.name == "floorp-macOS-universal.dmg") | .browser_download_url')
+          LINUX_X64_URL=$(printf '%s' "$ASSETS_JSON" | jq -r '.[] | select(.name == "floorp-linux-x86_64.tar.xz") | .browser_download_url')
+          LINUX_ARM_URL=$(printf '%s' "$ASSETS_JSON" | jq -r '.[] | select(.name == "floorp-linux-aarch64.tar.xz") | .browser_download_url')
+          DARWIN_UNIVERSAL_URL=$(printf '%s' "$ASSETS_JSON" | jq -r '.[] | select(.name == "floorp-macOS-universal.dmg") | .browser_download_url')
 
           LINUX_X64_HASH=$(nix-prefetch-url --type sha256 "$LINUX_X64_URL")
           LINUX_ARM_HASH=$(nix-prefetch-url --type sha256 "$LINUX_ARM_URL")
           DARWIN_UNIVERSAL_HASH=$(nix-prefetch-url --type sha256 "$DARWIN_UNIVERSAL_URL")
 
           jq -n \
-            --arg version "${{ steps.fetch_floorp.outputs.version }}" \
+            --arg version "$VERSION" \
             --arg linux_x64_url "$LINUX_X64_URL" \
             --arg linux_x64_hash "$LINUX_X64_HASH" \
             --arg linux_arm_url "$LINUX_ARM_URL" \
@@ -71,56 +80,67 @@ jobs:
             }
           }' > sources.json
 
-      # ---------------------------------------------------------------
-      # Natsumi Browser + fx-autoconfig
-      # ---------------------------------------------------------------
-      - name: Fetch latest Natsumi Browser release info
-        id: fetch_natsumi
+
+      - name: Update Natsumi pins
+        if: steps.detect.outputs.natsumi == 'true' || steps.detect.outputs.fx == 'true'
+        env:
+          UPDATE_NATSUMI: ${{ steps.detect.outputs.natsumi }}
+          UPDATE_FX: ${{ steps.detect.outputs.fx }}
+          VERSION: ${{ steps.detect.outputs.nv }}
+          REV: ${{ steps.detect.outputs.rev }}
         run: |
-          RELEASE_INFO=$(curl -s https://api.github.com/repos/greeeen-dev/natsumi-browser/releases/latest)
-          LATEST_VERSION=$(echo "$RELEASE_INFO" | jq -r .tag_name | sed 's/^v//')
-          echo "Latest Natsumi Browser version: $LATEST_VERSION"
-          echo "version=$LATEST_VERSION" >> $GITHUB_OUTPUT
-
-      - name: Generate new natsumi-sources.json
-        run: |
-          NATSUMI_VERSION="${{ steps.fetch_natsumi.outputs.version }}"
-          NATSUMI_URL="https://github.com/greeeen-dev/natsumi-browser/archive/refs/tags/v${NATSUMI_VERSION}.tar.gz"
-          NATSUMI_HASH=$(nix-prefetch-url --type sha256 "$NATSUMI_URL")
-
-          # fx-autoconfig has no releases/tags, so we track the master branch.
-          FX_AUTOCONFIG_URL="https://github.com/MrOtherGuy/fx-autoconfig/archive/refs/heads/master.tar.gz"
-          FX_AUTOCONFIG_HASH=$(nix-prefetch-url --type sha256 "$FX_AUTOCONFIG_URL")
-
-          jq -n \
-            --arg natsumi_version "$NATSUMI_VERSION" \
-            --arg natsumi_url "$NATSUMI_URL" \
-            --arg natsumi_hash "$NATSUMI_HASH" \
-            --arg fx_autoconfig_rev "master" \
-            --arg fx_autoconfig_url "$FX_AUTOCONFIG_URL" \
-            --arg fx_autoconfig_hash "$FX_AUTOCONFIG_HASH" \
-          '{
-            natsumi: { version: $natsumi_version, url: $natsumi_url, sha256: $natsumi_hash },
-            "fx-autoconfig": { rev: $fx_autoconfig_rev, url: $fx_autoconfig_url, sha256: $fx_autoconfig_hash }
-          }' > natsumi-sources.json
-
-      # ---------------------------------------------------------------
-      # Commit directly to the default branch (no PR)
-      # ---------------------------------------------------------------
-      - name: Check for changes
-        id: verify_changes
-        run: |
-          if [[ -n $(git status --porcelain sources.json natsumi-sources.json) ]]; then
-            echo "changed=true" >> $GITHUB_OUTPUT
-          else
-            echo "changed=false" >> $GITHUB_OUTPUT
+          if [[ "$UPDATE_NATSUMI" == true ]]; then
+            url="https://github.com/greeeen-dev/natsumi-browser/archive/refs/tags/v${VERSION}.tar.gz"
+            hash=$(nix-prefetch-url --type sha256 "$url")
+            jq --arg v "$VERSION" --arg u "$url" --arg h "$hash" '.natsumi = {version:$v,url:$u,sha256:$h}' natsumi-sources.json > pins.tmp
+            mv pins.tmp natsumi-sources.json
           fi
+          if [[ "$UPDATE_FX" == true ]]; then
+            url="https://github.com/MrOtherGuy/fx-autoconfig/archive/${REV}.tar.gz"
+            hash=$(nix-prefetch-url --type sha256 "$url")
+            jq --arg v "$REV" --arg u "$url" --arg h "$hash" '."fx-autoconfig" = {rev:$v,url:$u,sha256:$h}' natsumi-sources.json > pins.tmp
+            mv pins.tmp natsumi-sources.json
+          fi
+      - name: Check changes
+        id: changes
+        run: |
+          if git diff --quiet -- sources.json natsumi-sources.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          name: candidate-sources
+          path: |
+            sources.json
+            natsumi-sources.json
+          retention-days: 1
 
-      - name: Commit and push
-        if: steps.verify_changes.outputs.changed == 'true'
+  verify:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      candidate: candidate-sources
+
+  publish:
+    needs: [prepare, verify]
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-sources
+      - name: Publish tested pins
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add sources.json natsumi-sources.json
-          git commit -m "chore: update sources (floorp ${{ steps.fetch_floorp.outputs.version }}, natsumi ${{ steps.fetch_natsumi.outputs.version }})"
-          git push
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: update verified source pins"
+          git push origin HEAD:"$GITHUB_REF"
