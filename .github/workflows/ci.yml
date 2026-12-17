@@ -54,3 +54,5 @@ jobs:
             --out-link result-natsumi
       - name: Smoke test Natsumi package
         run: ./result-natsumi/bin/floorp --version
+      - name: Test Home Manager profiles
+        run: nix build --impure --expr 'import ./tests/home-manager.nix {}' --no-link --print-build-logs --show-trace

@@ -17,80 +17,20 @@
 #     };
 #   }
 #
-# `self` is the flake itself, passed in from flake.nix so the module can read
-# the version/hash pins from sources.json / natsumi-sources.json.
 { self }:
 { config, lib, pkgs, ... }:
 
 let
   cfg = config.programs.floorp-bin;
 
-  natsumiSources = builtins.fromJSON (builtins.readFile "${self}/natsumi-sources.json");
+  assets = import ../packages/natsumi-assets.nix { inherit pkgs; };
+  natsumiSrc = assets.natsumi;
+  fxAutoconfigSrc = assets.fxAutoconfig;
+  natsumiAppendUtilsDir = assets.appendUtils;
 
-  natsumiSrc = pkgs.stdenvNoCC.mkDerivation {
-    pname = "natsumi-browser-source";
-    version = natsumiSources.natsumi.version;
-    src = pkgs.fetchurl {
-      url = natsumiSources.natsumi.url;
-      sha256 = natsumiSources.natsumi.sha256;
-    };
-    dontBuild = true;
-    installPhase = ''
-      mkdir -p "$out"
-      cp -r . "$out/"
-    '';
-  };
-
-  fxAutoconfigSrc = pkgs.stdenvNoCC.mkDerivation {
-    pname = "fx-autoconfig-source";
-    version = natsumiSources.fx-autoconfig.rev;
-    src = pkgs.fetchurl {
-      url = natsumiSources.fx-autoconfig.url;
-      sha256 = natsumiSources.fx-autoconfig.sha256;
-    };
-    dontBuild = true;
-    installPhase = ''
-      mkdir -p "$out"
-      cp -r . "$out/"
-    '';
-  };
-
-  # The chrome.manifest Natsumi's own README asks you to use once
-  # fx-autoconfig (Natsumi Append) is installed on top of Natsumi Browser.
-  natsumiAppendManifest = ''
-    content userchromejs ./
-    content userscripts ../natsumi/scripts/
-    skin userstyles classic/1.0 ../CSS/
-    content userchrome ../resources/
-    content natsumi ../natsumi/
-    content natsumi-icons ../natsumi/icons/
-  '';
-
-  # fx-autoconfig's `profile/chrome/utils` already ships its own
-  # chrome.manifest; we need Natsumi's variant instead. Build a single
-  # pre-composed directory rather than symlinking the whole tree AND
-  # separately declaring chrome.manifest -- doing both at once makes
-  # home-manager try to manage the same path two different ways
-  # (recursive symlink vs. a plain file), which fails at activation time.
-  natsumiAppendUtilsDir = pkgs.runCommand "natsumi-append-utils" { } ''
-    mkdir -p "$out"
-    cp -r ${fxAutoconfigSrc}/profile/chrome/utils/. "$out/"
-    chmod -R u+w "$out"
-    rm -f "$out/chrome.manifest"
-    cat > "$out/chrome.manifest" <<'MANIFEST'
-    ${natsumiAppendManifest}
-    MANIFEST
-  '';
-
-  # The final Floorp package: `cfg.package` (defaults to pkgs.floorp-bin from
-  # this flake's overlay) wrapped with fx-autoconfig's config.js when Natsumi
-  # Append is requested, so `programs.floorp-bin.natsumi.append.enable` is the
-  # single switch controlling both the package and the profile-side files.
   finalPackage =
     if cfg.natsumi.enable && cfg.natsumi.append.enable then
-      cfg.package.override (old: {
-        extraPrefsFiles = (old.extraPrefsFiles or [ ]) ++ [ "${fxAutoconfigSrc}/program/config.js" ];
-      })
+      assets.withFxAutoconfig cfg.package
     else
       cfg.package;
 
@@ -187,7 +127,7 @@ in
         description = ''
           Per-profile `about:config` preferences for Natsumi (the
           `natsumi.*` keys documented in Natsumi's README), written to each
-          profile's `user.js`. Only touches profiles that have an entry here.
+          profile's `user.js`. Extra preferences are merged with the required theme defaults.
         '';
       };
     };
@@ -211,7 +151,11 @@ in
       home.file = lib.mkMerge (map
         (profile:
           let
-            defaultPrefs = lib.optionalAttrs (cfg.natsumi.append.enable && cfg.natsumi.disableUpdater) {
+            defaultPrefs = {
+              "toolkit.legacyUserProfileCustomizations.stylesheets" = true;
+            } // lib.optionalAttrs cfg.natsumi.append.enable {
+              "userChromeJS.persistent_domcontent_callback" = true;
+            } // lib.optionalAttrs (cfg.natsumi.append.enable && cfg.natsumi.disableUpdater) {
               "natsumi.updater.disabled" = true;
             };
             userPrefs = cfg.natsumi.settings.${profile} or { };
@@ -220,7 +164,7 @@ in
           lib.optionalAttrs (prefs != { }) {
             "${cfg.natsumi.browserDir}/${profile}/user.js".text =
               lib.concatStrings (lib.mapAttrsToList
-                (name: value: ''user_pref("${name}", ${builtins.toJSON value});'' + "\n")
+                (name: value: ''user_pref(${builtins.toJSON name}, ${builtins.toJSON value});'' + "\n")
                 prefs);
           })
         cfg.natsumi.profiles);

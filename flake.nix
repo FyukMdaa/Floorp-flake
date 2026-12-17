@@ -21,8 +21,7 @@
       sourceInfo =
         builtins.fromJSON (builtins.readFile ./sources.json);
 
-      natsumiSources =
-        builtins.fromJSON (builtins.readFile ./natsumi-sources.json);
+      natsumiAssets = import ./packages/natsumi-assets.nix { pkgs = final; };
     in {
       floorp-bin-unwrapped = final.callPackage ./packages/floorp-bin-unwrapped.nix {
         inherit sourceInfo;
@@ -30,33 +29,11 @@
 
       floorp-bin = final.wrapFirefox final.floorp-bin-unwrapped {
         pname = "floorp-bin";
+        extraPolicies.DisableAppUpdate = true;
       };
 
-      # fx-autoconfig source, used to load Natsumi Append's JS features into
-      # Floorp itself (see modules/floorp.nix for the profile side).
-      fx-autoconfig-source = final.stdenvNoCC.mkDerivation {
-        pname = "fx-autoconfig-source";
-        version = natsumiSources.fx-autoconfig.rev;
-        src = final.fetchurl {
-          url = natsumiSources.fx-autoconfig.url;
-          sha256 = natsumiSources.fx-autoconfig.sha256;
-        };
-        dontBuild = true;
-        installPhase = ''
-          mkdir -p "$out"
-          cp -r . "$out/"
-        '';
-      };
-
-      # Floorp, pre-wired to load fx-autoconfig so Natsumi Append's JS-powered
-      # features (Miniplayer, custom themes, Single Toolbar, ...) work.
-      # Standalone convenience package (e.g. `nix run .#floorp-bin-natsumi`);
-      # the home-manager module computes this same override itself, so you
-      # don't need to reference this directly when using
-      # `programs.floorp.natsumi.append.enable = true`.
-      floorp-bin-natsumi = final.floorp-bin.override (old: {
-        extraPrefsFiles = (old.extraPrefsFiles or []) ++ ["${final.fx-autoconfig-source}/program/config.js"];
-      });
+      fx-autoconfig-source = natsumiAssets.fxAutoconfig;
+      floorp-bin-natsumi = natsumiAssets.withFxAutoconfig final.floorp-bin;
     };
 
     packages = forAllSystems (system: let
@@ -73,7 +50,10 @@
     });
 
     homeModules = {
-      floorp = import ./modules/floorp.nix {inherit self;};
+      legacy = import ./modules/floorp.nix {inherit self;};
+      floorp = {
+        imports = [ self.homeModules.legacy ./modules/profiles.nix ];
+      };
       default = self.homeModules.floorp;
     };
   };

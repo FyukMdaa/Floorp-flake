@@ -8,6 +8,7 @@ It also ships an optional home-manager module for integrating [Natsumi Browser](
 
 - **Latest Floorp releases** - Hourly update checks with pre-publication CI
 - **Multi-architecture support** - x86_64-linux, aarch64-linux, x86_64-darwin, aarch64-darwin (currently CI-tested on x86_64-linux only; other targets are unverified)
+- **Declarative profiles** - Reuse Home Manager's built-in Floorp profile management
 - **Natsumi Browser integration** - Optional home-manager module for userChrome theming
 - **fx-autoconfig support** - Unlock Natsumi's advanced features (Miniplayer, custom themes, Single Toolbar, etc.)
 
@@ -90,9 +91,91 @@ For existing Home Manager installations, retain your original `home.stateVersion
 }
 ```
 
-## Natsumi Browser
+## Declarative Profiles (Home Manager)
 
-This flake includes a home-manager module for installing Natsumi Browser and optionally enabling its JS-powered features via fx-autoconfig.
+Use the built-in Home Manager `programs.floorp` module for new configurations.
+This flake extends it with per-profile Natsumi options; preferences, profiles.ini,
+extensions, bookmarks, search engines, containers and handlers are managed by
+Home Manager itself. Use a recent Home Manager version that includes
+`programs.floorp` and its Firefox-style profile options.
+
+```nix
+{ pkgs, ... }: {
+  imports = [ floorp.homeModules.floorp ];
+  nixpkgs.overlays = [ floorp.overlays.default ];
+
+  programs.floorp = {
+    enable = true;
+    profiles = {
+      personal = {
+        id = 0;
+        # Optional: reuse the directory of an existing profile.
+        path = "abcd1234.default-release";
+        settings = {
+          "browser.startup.homepage" = "about:blank";
+          "natsumi.theme.type" = "gradient";
+        };
+        natsumi = {
+          enable = true;
+          append.enable = true;
+        };
+        userChrome = ''
+          /* Additional CSS after the Natsumi import. */
+        '';
+      };
+      work = {
+        id = 1;
+        settings."browser.startup.homepage" = "about:blank";
+      };
+    };
+  };
+}
+```
+
+- Each profile must have a unique ID and path; exactly one must be the default
+  (by default, the profile with ID 0). For existing profiles, back up
+  `profiles.ini`, `user.js` and `chrome` before switching. Set `path` to
+  the existing profile directory name to retain its browser data. Home Manager
+  manages the profile registration, not browsing history, passwords or sessions.
+- Natsumi can be enabled separately for each profile. Its CSS imports and
+  preferences are composed with Home Manager's own `userChrome`, `userContent`
+  and `settings`; do not declare those same files separately in `home.file`.
+- If any profile enables Append, the selected wrapped Floorp package is
+  configured to load fx-autoconfig (including privileged AutoConfig). Only
+  profiles with Append receive its loader files. If supplying a custom package,
+  it must support nixpkgs' `wrapFirefox` override arguments.
+- Natsumi's updater is disabled by default when Append is enabled; update the
+  flake instead. Restart Floorp after switching, and clear the startup cache
+  from `about:support` if scripts are not loaded.
+- For Home Manager profile options, see its
+  [Firefox/Floorp options](https://nix-community.github.io/home-manager/options.xhtml).
+
+### Extensions (optional)
+
+Use Home Manager's existing profile extensions support. For example, with NUR
+configured:
+
+```nix
+programs.floorp.profiles.personal = {
+  extensions.packages = with pkgs.nur.repos.rycee.firefox-addons; [
+    ublock-origin
+  ];
+  # Optional: automatically approve profile-installed extensions.
+  # "extensions.autoDisableScopes" is a browser preference, not a policy lock.
+  settings."extensions.autoDisableScopes" = 0;
+};
+```
+
+This does not block manually installed extensions. Nix-managed extension files
+are managed by Home Manager, so update or remove them through Nix. For extensions
+supporting legacy local storage, recent Home Manager versions also expose
+`extensions.settings.<extensionId>.settings` (requires explicitly acknowledging
+overwrites via `force`). Not every extension supports this mechanism; use its
+documented policy or configuration mechanism when appropriate.
+
+## Natsumi Browser (legacy configuration)
+
+Existing users of `programs.floorp-bin` can continue using the legacy module below. It does not manage `profiles.ini`. Do not enable it together with `programs.floorp`. For older Home Manager versions without the built-in Floorp module, import `floorp.homeModules.legacy` instead.
 
 ### Basic Setup (theme only)
 
@@ -152,7 +235,7 @@ programs.floorp-bin = {
 };
 ```
 
-**Note**: Find your profile directory name under `~/.floorp` — it's the folder containing `prefs.js`.
+**Note**: Find your profile directory name under `~/.floorp` — it's the folder containing `prefs.js`. Back up existing `user.js` and `chrome` files before activating the module.
 
 See [`modules/floorp.nix`](./modules/floorp.nix) for complete option documentation.
 
@@ -161,7 +244,10 @@ See [`modules/floorp.nix`](./modules/floorp.nix) for complete option documentati
 - `flake.nix`: packages, overlay and Home Manager module exports
 - `packages/floorp-bin-unwrapped.nix`: independent binary package
 - `sources.json`, `natsumi-sources.json`: pinned upstream sources
-- `modules/floorp.nix`: Home Manager integration
+- `modules/floorp.nix`: legacy Home Manager integration
+- `modules/profiles.nix`: per-profile Natsumi extension for Home Manager
+- `packages/natsumi-assets.nix`: shared Natsumi sources and fx-autoconfig wrapper
+- `tests/home-manager.nix`: Home Manager profile and generated-file tests
 - `.github/workflows/ci.yml`, `update.yml`: build checks and automated updates
 
 ## Automated Updates
