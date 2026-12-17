@@ -77,14 +77,14 @@ let
     programs.floorp-bin.enable = true;
   }).config;
   valid = config: lib.all (a: a.assertion) config.assertions;
-  failedWith = message: config: lib.any
-    (a: !a.assertion && lib.hasInfix message a.message) config.assertions;
+  # Home Manager throws on failed assertions before exposing config.
+  rejects = config: !(builtins.tryEval (builtins.deepSeq config.assertions true)).success;
 in
 assert valid managed;
 assert valid legacy;
 assert valid plain;
-assert failedWith "requires natsumi.enable" invalid;
-assert failedWith "not both" conflicts;
+assert rejects invalid;
+assert rejects conflicts;
 pkgs.runCommand "floorp-home-manager-tests" { } ''
   set -eu
   managed=${managed.home-files}/.floorp
